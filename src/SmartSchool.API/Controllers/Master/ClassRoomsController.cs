@@ -203,7 +203,10 @@ public async Task<IActionResult> Import(
     {
         return BadRequest(
             ApiResponse<ImportClassRoomResponse>.Fail(
-                "Import classroom gagal."));
+                "Import classroom gagal.",
+                result.Results
+                    .Where(x => !x.Success)
+                    .Select(x => $"Baris {x.RowNumber}: {x.Message}")));
     }
 
     //---------------------------------------------------------

@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using SmartSchool.Application.Common.Exceptions;
 using SmartSchool.Application.Common.Interfaces;
+using SmartSchool.Application.Features.ActivityLogs;
+using SmartSchool.Application.Features.ActivityLogs.Interfaces;
 using SmartSchool.Application.Features.Attendances.CloseDay.Contracts;
 using SmartSchool.Application.Features.Attendances.CloseDay.Interfaces;
 using SmartSchool.Domain.Entities;
@@ -17,15 +19,18 @@ public class AttendanceCloseDayService : IAttendanceCloseDayService
     private readonly SmartSchoolDbContext _context;
     private readonly IDateTimeProvider _dateTimeProvider;
     private readonly ICurrentUserService _currentUser;
+    private readonly IActivityLogService _activityLog;
 
     public AttendanceCloseDayService(
         SmartSchoolDbContext context,
         IDateTimeProvider dateTimeProvider,
-        ICurrentUserService currentUser)
+        ICurrentUserService currentUser,
+        IActivityLogService activityLog)
     {
         _context = context;
         _dateTimeProvider = dateTimeProvider;
         _currentUser = currentUser;
+        _activityLog = activityLog;
     }
 
     public async Task<CloseDayResponse> CloseDayAsync(
@@ -135,7 +140,14 @@ public class AttendanceCloseDayService : IAttendanceCloseDayService
         }
 
         if (missing.Count > 0)
+        {
+            _activityLog.Record(
+                ActivityLogTypes.AttendanceClosed,
+                "Presensi hari ditutup",
+                $"{date:dd MMM yyyy}: {missing.Count} siswa ditandai alpa");
+
             await _context.SaveChangesAsync();
+        }
 
         return new CloseDayResponse
         {

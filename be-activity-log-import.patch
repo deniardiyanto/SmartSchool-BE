@@ -1,0 +1,59 @@
+diff --git a/src/SmartSchool.Application/Features/ActivityLogs/ActivityLogTypes.cs b/src/SmartSchool.Application/Features/ActivityLogs/ActivityLogTypes.cs
+index c3fd658..18140a0 100644
+--- a/src/SmartSchool.Application/Features/ActivityLogs/ActivityLogTypes.cs
++++ b/src/SmartSchool.Application/Features/ActivityLogs/ActivityLogTypes.cs
+@@ -11,4 +11,6 @@ public static class ActivityLogTypes
+     public const string ViolationAdded = "violation_added";
+ 
+     public const string PointAdjusted = "point_adjusted";
++    public const string StudentImported = "student_imported";
++    public const string AttendanceClosed = "attendance_closed";
+ }
+diff --git a/src/SmartSchool.Infrastructure/Services/Attend/AttendanceCloseDayService.cs b/src/SmartSchool.Infrastructure/Services/Attend/AttendanceCloseDayService.cs
+index 3c8ee5f..d0a4b0c 100644
+--- a/src/SmartSchool.Infrastructure/Services/Attend/AttendanceCloseDayService.cs
++++ b/src/SmartSchool.Infrastructure/Services/Attend/AttendanceCloseDayService.cs
+@@ -1,6 +1,8 @@
+ using Microsoft.EntityFrameworkCore;
+ using SmartSchool.Application.Common.Exceptions;
+ using SmartSchool.Application.Common.Interfaces;
++using SmartSchool.Application.Features.ActivityLogs;
++using SmartSchool.Application.Features.ActivityLogs.Interfaces;
+ using SmartSchool.Application.Features.Attendances.CloseDay.Contracts;
+ using SmartSchool.Application.Features.Attendances.CloseDay.Interfaces;
+ using SmartSchool.Domain.Entities;
+@@ -17,15 +19,18 @@ public class AttendanceCloseDayService : IAttendanceCloseDayService
+     private readonly SmartSchoolDbContext _context;
+     private readonly IDateTimeProvider _dateTimeProvider;
+     private readonly ICurrentUserService _currentUser;
++    private readonly IActivityLogService _activityLog;
+ 
+     public AttendanceCloseDayService(
+         SmartSchoolDbContext context,
+         IDateTimeProvider dateTimeProvider,
+-        ICurrentUserService currentUser)
++        ICurrentUserService currentUser,
++        IActivityLogService activityLog)
+     {
+         _context = context;
+         _dateTimeProvider = dateTimeProvider;
+         _currentUser = currentUser;
++        _activityLog = activityLog;
+     }
+ 
+     public async Task<CloseDayResponse> CloseDayAsync(
+@@ -135,7 +140,14 @@ public class AttendanceCloseDayService : IAttendanceCloseDayService
+         }
+ 
+         if (missing.Count > 0)
++        {
++            _activityLog.Record(
++                ActivityLogTypes.AttendanceClosed,
++                "Presensi hari ditutup",
++                $"{date:dd MMM yyyy}: {missing.Count} siswa ditandai alpa");
++
+             await _context.SaveChangesAsync();
++        }
+ 
+         return new CloseDayResponse
+         {

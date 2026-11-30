@@ -8,6 +8,8 @@ using SmartSchool.Application.Features.Master.Students.Import.Interfaces;
 using SmartSchool.Domain.Entities;
 using SmartSchool.Infrastructure.Persistence.Context;
 using SmartSchool.Domain.Enums;
+using SmartSchool.Application.Features.ActivityLogs;
+using SmartSchool.Application.Features.ActivityLogs.Interfaces;
 
 namespace SmartSchool.Infrastructure.Services.Master.Students;
 public class StudentImportService : IStudentImportService
@@ -16,14 +18,18 @@ public class StudentImportService : IStudentImportService
     private readonly IDateTimeProvider _dateTimeProvider;
     private readonly ICurrentUserService _currentUser;
 
+    private readonly IActivityLogService _activityLog;
+
     public StudentImportService(
         SmartSchoolDbContext context,
         IDateTimeProvider dateTimeProvider,
-        ICurrentUserService currentUser)
+        ICurrentUserService currentUser,
+        IActivityLogService activityLog)
     {
         _context = context;
         _dateTimeProvider = dateTimeProvider;
         _currentUser = currentUser;
+        _activityLog = activityLog;
     }
 
     public async Task<ImportStudentResponse> ImportAsync(
@@ -556,7 +562,10 @@ if (!guardianLookup.TryGetValue(
         if (entities.Count > 0)
         {
             _context.Students.AddRange(entities);
-
+_activityLog.Record(
+    ActivityLogTypes.StudentImported,
+    "Data siswa diimpor",
+    $"{entities.Count} siswa ditambahkan (tahun ajaran {academicYear})");
             await _context.SaveChangesAsync(
                 cancellationToken);
         }

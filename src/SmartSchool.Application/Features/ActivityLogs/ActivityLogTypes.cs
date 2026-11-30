@@ -11,4 +11,6 @@ public static class ActivityLogTypes
     public const string ViolationAdded = "violation_added";
 
     public const string PointAdjusted = "point_adjusted";
+    public const string StudentImported = "student_imported";
+    public const string AttendanceClosed = "attendance_closed";
 }

@@ -112,7 +112,10 @@ ContentType = request.File.ContentType,
         {
             return BadRequest(
                 ApiResponse<ImportGuardianResponse>.Fail(
-                    "Import guardian gagal."));
+                    "Import guardian gagal.",
+                    result.Results
+                        .Where(x => !x.Success)
+                        .Select(x => $"Baris {x.RowNumber}: {x.Message}")));
         }
 
         return Ok(

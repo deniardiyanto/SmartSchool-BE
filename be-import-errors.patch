@@ -1,0 +1,48 @@
+From e98751cb4c2d00564b20a8c9e85a3e63dd70f55e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 26 Nov 2026 10:37:14 +0700
+Subject: [PATCH] Import kelas & wali: sertakan detail baris gagal pada respons
+ error
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BZf8p8EYGHooTpfLu2rSV5
+---
+ .../Controllers/Master/ClassRoomsController.cs               | 5 ++++-
+ .../Controllers/Master/GuardiansController.cs                | 5 ++++-
+ 2 files changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/src/SmartSchool.API/Controllers/Master/ClassRoomsController.cs b/src/SmartSchool.API/Controllers/Master/ClassRoomsController.cs
+index 8cd580f..72f3f24 100644
+--- a/src/SmartSchool.API/Controllers/Master/ClassRoomsController.cs
++++ b/src/SmartSchool.API/Controllers/Master/ClassRoomsController.cs
+@@ -203,7 +203,10 @@ public async Task<IActionResult> Import(
+     {
+         return BadRequest(
+             ApiResponse<ImportClassRoomResponse>.Fail(
+-                "Import classroom gagal."));
++                "Import classroom gagal.",
++                result.Results
++                    .Where(x => !x.Success)
++                    .Select(x => $"Baris {x.RowNumber}: {x.Message}")));
+     }
+ 
+     //---------------------------------------------------------
+diff --git a/src/SmartSchool.API/Controllers/Master/GuardiansController.cs b/src/SmartSchool.API/Controllers/Master/GuardiansController.cs
+index 1feb62c..688b906 100644
+--- a/src/SmartSchool.API/Controllers/Master/GuardiansController.cs
++++ b/src/SmartSchool.API/Controllers/Master/GuardiansController.cs
+@@ -112,7 +112,10 @@ ContentType = request.File.ContentType,
+         {
+             return BadRequest(
+                 ApiResponse<ImportGuardianResponse>.Fail(
+-                    "Import guardian gagal."));
++                    "Import guardian gagal.",
++                    result.Results
++                        .Where(x => !x.Success)
++                        .Select(x => $"Baris {x.RowNumber}: {x.Message}")));
+         }
+ 
+         return Ok(
+-- 
+2.43.0
+
