@@ -2,6 +2,8 @@ namespace SmartSchool.Application.Features.Dashboard.Contracts;
 
 public class RecentActivityDto
 {
+    public Guid Id { get; set; }
+
     /// <summary>
     /// student_created | violation_added
     /// </summary>
@@ -22,4 +24,9 @@ public class RecentActivityDto
     public string? ActorName { get; set; }
 
     public string? ActorRole { get; set; }
+
+    /// <summary>
+    /// Halaman CMS terkait (mis. /admin/students). Null jika tidak ada.
+    /// </summary>
+    public string? Link { get; set; }
 }

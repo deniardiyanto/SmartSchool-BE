@@ -1,0 +1,163 @@
+From 722660ed1bef0f23419a67e3b5b7eb331e1612dd Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 11:08:00 +0700
+Subject: [PATCH] Notifikasi: endpoint aktivitas terbaru dengan link halaman
+ terkait
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BZf8p8EYGHooTpfLu2rSV5
+---
+ .../Controllers/DashboardController.cs        | 22 +++++++++++++++++++
+ .../Features/ActivityLogs/ActivityLogLinks.cs | 20 +++++++++++++++++
+ .../Dashboard/Contracts/RecentActivityDto.cs  |  7 ++++++
+ .../Dashboard/Interfaces/IDashboardService.cs |  8 ++++++-
+ .../Dashboard/DashboardService.Overview.cs    | 14 ++++++++++--
+ 5 files changed, 68 insertions(+), 3 deletions(-)
+ create mode 100644 src/SmartSchool.Application/Features/ActivityLogs/ActivityLogLinks.cs
+
+diff --git a/src/SmartSchool.API/Controllers/DashboardController.cs b/src/SmartSchool.API/Controllers/DashboardController.cs
+index 9a112e3..26a0643 100644
+--- a/src/SmartSchool.API/Controllers/DashboardController.cs
++++ b/src/SmartSchool.API/Controllers/DashboardController.cs
+@@ -39,6 +39,28 @@ public class DashboardController : ControllerBase
+                 "Dashboard loaded."));
+     }
+ 
++    /// <summary>
++    /// Aktivitas terbaru untuk lonceng notifikasi.
++    /// </summary>
++    /// <param name="limit">
++    /// Jumlah aktivitas (default 10, maksimal 20).
++    /// </param>
++    [HttpGet("activities")]
++    [ProducesResponseType(
++        typeof(ApiResponse<List<RecentActivityDto>>),
++        StatusCodes.Status200OK)]
++    public async Task<IActionResult> GetActivities(
++        [FromQuery] int limit = 10)
++    {
++        var result =
++            await _service.GetRecentActivitiesAsync(limit);
++
++        return Ok(
++            ApiResponse<List<RecentActivityDto>>.Ok(
++                result,
++                "Activities loaded."));
++    }
++
+     /// <summary>
+     /// Kelas terbaik hari ini berdasarkan tingkat kehadiran.
+     /// </summary>
+diff --git a/src/SmartSchool.Application/Features/ActivityLogs/ActivityLogLinks.cs b/src/SmartSchool.Application/Features/ActivityLogs/ActivityLogLinks.cs
+new file mode 100644
+index 0000000..200cca4
+--- /dev/null
++++ b/src/SmartSchool.Application/Features/ActivityLogs/ActivityLogLinks.cs
+@@ -0,0 +1,20 @@
++namespace SmartSchool.Application.Features.ActivityLogs;
++
++/// <summary>
++/// Pemetaan tipe aktivitas ke halaman CMS terkait.
++/// Dipakai FE untuk berpindah halaman saat notifikasi diklik.
++/// </summary>
++public static class ActivityLogLinks
++{
++    public static string? For(string type) => type switch
++    {
++        ActivityLogTypes.StudentCreated => "/admin/students",
++        ActivityLogTypes.StudentImported => "/admin/students",
++        ActivityLogTypes.AttendanceCreated => "/admin/attendance",
++        ActivityLogTypes.AttendanceUpdated => "/admin/attendance",
++        ActivityLogTypes.AttendanceClosed => "/admin/attendance",
++        ActivityLogTypes.ViolationAdded => "/admin/violations",
++        ActivityLogTypes.PointAdjusted => "/admin/violations",
++        _ => null
++    };
++}
+diff --git a/src/SmartSchool.Application/Features/Dashboard/Contracts/RecentActivityDto.cs b/src/SmartSchool.Application/Features/Dashboard/Contracts/RecentActivityDto.cs
+index 3f4e5ab..b40e3ed 100644
+--- a/src/SmartSchool.Application/Features/Dashboard/Contracts/RecentActivityDto.cs
++++ b/src/SmartSchool.Application/Features/Dashboard/Contracts/RecentActivityDto.cs
+@@ -2,6 +2,8 @@ namespace SmartSchool.Application.Features.Dashboard.Contracts;
+ 
+ public class RecentActivityDto
+ {
++    public Guid Id { get; set; }
++
+     /// <summary>
+     /// student_created | violation_added
+     /// </summary>
+@@ -22,4 +24,9 @@ public class RecentActivityDto
+     public string? ActorName { get; set; }
+ 
+     public string? ActorRole { get; set; }
++
++    /// <summary>
++    /// Halaman CMS terkait (mis. /admin/students). Null jika tidak ada.
++    /// </summary>
++    public string? Link { get; set; }
+ }
+diff --git a/src/SmartSchool.Application/Features/Dashboard/Interfaces/IDashboardService.cs b/src/SmartSchool.Application/Features/Dashboard/Interfaces/IDashboardService.cs
+index 2880628..f9aa6ab 100644
+--- a/src/SmartSchool.Application/Features/Dashboard/Interfaces/IDashboardService.cs
++++ b/src/SmartSchool.Application/Features/Dashboard/Interfaces/IDashboardService.cs
+@@ -26,4 +26,10 @@ public interface IDashboardService
+     /// </summary>
+     Task<PagedStudentMonitoringResponse>
+         GetStudentMonitoringAsync(StudentMonitoringFilterRequest request);
+-}
+\ No newline at end of file
++
++    /// <summary>
++    /// Aktivitas terbaru dari activity_logs (dipakai lonceng notifikasi).
++    /// </summary>
++    Task<List<RecentActivityDto>>
++        GetRecentActivitiesAsync(int limit);
++}
+diff --git a/src/SmartSchool.Infrastructure/Services/Dashboard/DashboardService.Overview.cs b/src/SmartSchool.Infrastructure/Services/Dashboard/DashboardService.Overview.cs
+index 4ab1714..6a2cbbd 100644
+--- a/src/SmartSchool.Infrastructure/Services/Dashboard/DashboardService.Overview.cs
++++ b/src/SmartSchool.Infrastructure/Services/Dashboard/DashboardService.Overview.cs
+@@ -1,5 +1,6 @@
+ using Microsoft.EntityFrameworkCore;
+ using SmartSchool.Application.Common.Constants;
++using SmartSchool.Application.Features.ActivityLogs;
+ using SmartSchool.Application.Features.Dashboard.Contracts;
+ using SmartSchool.Domain.Entities;
+ using SmartSchool.Domain.Enums;
+@@ -253,14 +254,18 @@ public partial class DashboardService
+     /// Aktivitas terbaru dibaca dari tabel activity_logs
+     /// (diisi oleh IActivityLogService saat aksi terjadi).
+     /// </summary>
+-    private async Task<List<RecentActivityDto>>
++    public async Task<List<RecentActivityDto>>
+         GetRecentActivitiesAsync(int limit)
+     {
+-        return await _context.ActivityLogs
++        limit = limit <= 0 ? 5 : Math.Min(limit, 20);
++
++        var items = await _context.ActivityLogs
+             .OrderByDescending(x => x.OccurredAt)
+             .Take(limit)
+             .Select(x => new RecentActivityDto
+             {
++                Id = x.Id,
++
+                 Type = x.Type,
+ 
+                 Title = x.Title,
+@@ -278,6 +283,11 @@ public partial class DashboardService
+                     : x.ActorUser.Role.Name
+             })
+             .ToListAsync();
++
++        foreach (var item in items)
++            item.Link = ActivityLogLinks.For(item.Type);
++
++        return items;
+     }
+ 
+     /// <summary>
+-- 
+2.43.0
+

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SmartSchool.Application.Common.Constants;
+using SmartSchool.Application.Features.ActivityLogs;
 using SmartSchool.Application.Features.Dashboard.Contracts;
 using SmartSchool.Domain.Entities;
 using SmartSchool.Domain.Enums;
@@ -253,14 +254,18 @@ public partial class DashboardService
     /// Aktivitas terbaru dibaca dari tabel activity_logs
     /// (diisi oleh IActivityLogService saat aksi terjadi).
     /// </summary>
-    private async Task<List<RecentActivityDto>>
+    public async Task<List<RecentActivityDto>>
         GetRecentActivitiesAsync(int limit)
     {
-        return await _context.ActivityLogs
+        limit = limit <= 0 ? 5 : Math.Min(limit, 20);
+
+        var items = await _context.ActivityLogs
             .OrderByDescending(x => x.OccurredAt)
             .Take(limit)
             .Select(x => new RecentActivityDto
             {
+                Id = x.Id,
+
                 Type = x.Type,
 
                 Title = x.Title,
@@ -278,6 +283,11 @@ public partial class DashboardService
                     : x.ActorUser.Role.Name
             })
             .ToListAsync();
+
+        foreach (var item in items)
+            item.Link = ActivityLogLinks.For(item.Type);
+
+        return items;
     }
 
     /// <summary>

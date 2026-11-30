@@ -26,4 +26,10 @@ public interface IDashboardService
     /// </summary>
     Task<PagedStudentMonitoringResponse>
         GetStudentMonitoringAsync(StudentMonitoringFilterRequest request);
+
+    /// <summary>
+    /// Aktivitas terbaru dari activity_logs (dipakai lonceng notifikasi).
+    /// </summary>
+    Task<List<RecentActivityDto>>
+        GetRecentActivitiesAsync(int limit);
 }

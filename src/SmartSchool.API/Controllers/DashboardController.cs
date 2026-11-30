@@ -40,6 +40,28 @@ public class DashboardController : ControllerBase
     }
 
     /// <summary>
+    /// Aktivitas terbaru untuk lonceng notifikasi.
+    /// </summary>
+    /// <param name="limit">
+    /// Jumlah aktivitas (default 10, maksimal 20).
+    /// </param>
+    [HttpGet("activities")]
+    [ProducesResponseType(
+        typeof(ApiResponse<List<RecentActivityDto>>),
+        StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetActivities(
+        [FromQuery] int limit = 10)
+    {
+        var result =
+            await _service.GetRecentActivitiesAsync(limit);
+
+        return Ok(
+            ApiResponse<List<RecentActivityDto>>.Ok(
+                result,
+                "Activities loaded."));
+    }
+
+    /// <summary>
     /// Kelas terbaik hari ini berdasarkan tingkat kehadiran.
     /// </summary>
     /// <param name="top">
