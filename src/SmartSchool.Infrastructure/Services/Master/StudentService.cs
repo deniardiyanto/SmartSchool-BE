@@ -204,6 +204,18 @@ public class StudentService : IStudentService
     }
 
     //---------------------------------------------------------
+    // Catat Aktivitas Terbaru (disimpan bersama siswa pada SaveChanges)
+    //---------------------------------------------------------
+
+    _context.ActivityLogs.Add(new SmartSchool.Domain.Entities.ActivityLog
+    {
+        Type = SmartSchool.Application.Features.ActivityLogs.ActivityLogTypes.StudentCreated,
+        Title = "Data siswa baru ditambahkan",
+        Description = request.FullName + " (" + classroom.Name + ")",
+        OccurredAt = DateTime.UtcNow
+    });
+
+    //---------------------------------------------------------
     // Create Student
     //---------------------------------------------------------
 

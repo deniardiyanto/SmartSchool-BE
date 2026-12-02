@@ -1,0 +1,794 @@
+From b89ba8e44d703a44bc35d69f4e29b374881dc620 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 12:16:51 +0700
+Subject: [PATCH] Wali: validasi JWT untuk api/wali dan endpoint beranda,
+ presensi, poin
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01BZf8p8EYGHooTpfLu2rSV5
+---
+ .../Controllers/WaliController.cs             |  69 +++
+ .../Extensions/AuthenticationExtensions.cs    |  64 ++-
+ .../Features/Wali/Contracts/WaliContracts.cs  | 144 ++++++
+ .../Wali/Interfaces/IWaliPortalService.cs     |  21 +
+ .../InfrastructureServiceCollection.cs        |   3 +
+ .../Services/Wali/WaliPortalService.cs        | 417 ++++++++++++++++++
+ 6 files changed, 717 insertions(+), 1 deletion(-)
+ create mode 100644 src/SmartSchool.API/Controllers/WaliController.cs
+ create mode 100644 src/SmartSchool.Application/Features/Wali/Contracts/WaliContracts.cs
+ create mode 100644 src/SmartSchool.Application/Features/Wali/Interfaces/IWaliPortalService.cs
+ create mode 100644 src/SmartSchool.Infrastructure/Services/Wali/WaliPortalService.cs
+
+diff --git a/src/SmartSchool.API/Controllers/WaliController.cs b/src/SmartSchool.API/Controllers/WaliController.cs
+new file mode 100644
+index 0000000..ad77205
+--- /dev/null
++++ b/src/SmartSchool.API/Controllers/WaliController.cs
+@@ -0,0 +1,69 @@
++using Microsoft.AspNetCore.Authorization;
++using Microsoft.AspNetCore.Mvc;
++using SmartSchool.API.Extensions;
++using SmartSchool.API.Responses;
++using SmartSchool.Application.Features.Wali.Contracts;
++using SmartSchool.Application.Features.Wali.Interfaces;
++
++namespace SmartSchool.API.Controllers;
++
++/// <summary>
++/// Endpoint aplikasi wali murid. Wajib token hasil api/auth/login
++/// dengan role GUARDIAN dan clientType MOBILE.
++/// </summary>
++[ApiController]
++[Route("api/wali")]
++[Authorize(Policy = AuthenticationExtensions.GuardianPolicy)]
++public class WaliController : ControllerBase
++{
++    private readonly IWaliPortalService _service;
++
++    public WaliController(IWaliPortalService service)
++    {
++        _service = service;
++    }
++
++    /// <summary>Daftar anak milik wali yang login.</summary>
++    [HttpGet("students")]
++    public async Task<IActionResult> GetStudents()
++    {
++        var result = await _service.GetChildrenAsync();
++
++        return Ok(ApiResponse<List<WaliChildDto>>.Ok(
++            result, "Students loaded."));
++    }
++
++    /// <summary>Ringkasan beranda. studentId kosong = anak pertama.</summary>
++    [HttpGet("home")]
++    public async Task<IActionResult> GetHome(
++        [FromQuery] Guid? studentId)
++    {
++        var result = await _service.GetHomeAsync(studentId);
++
++        return Ok(ApiResponse<WaliHomeResponse>.Ok(
++            result, "Home loaded."));
++    }
++
++    /// <summary>Presensi anak pada satu bulan (month = yyyy-MM).</summary>
++    [HttpGet("attendance")]
++    public async Task<IActionResult> GetAttendance(
++        [FromQuery] Guid? studentId,
++        [FromQuery] string? month)
++    {
++        var result = await _service.GetAttendanceAsync(studentId, month);
++
++        return Ok(ApiResponse<WaliAttendanceResponse>.Ok(
++            result, "Attendance loaded."));
++    }
++
++    /// <summary>Poin pelanggaran anak beserta riwayatnya.</summary>
++    [HttpGet("points")]
++    public async Task<IActionResult> GetPoints(
++        [FromQuery] Guid? studentId)
++    {
++        var result = await _service.GetPointsAsync(studentId);
++
++        return Ok(ApiResponse<WaliPointsResponse>.Ok(
++            result, "Points loaded."));
++    }
++}
+diff --git a/src/SmartSchool.API/Extensions/AuthenticationExtensions.cs b/src/SmartSchool.API/Extensions/AuthenticationExtensions.cs
+index 3e7041f..75c6cb5 100644
+--- a/src/SmartSchool.API/Extensions/AuthenticationExtensions.cs
++++ b/src/SmartSchool.API/Extensions/AuthenticationExtensions.cs
+@@ -1,5 +1,67 @@
++using System.Security.Claims;
++using System.Text;
++using Microsoft.AspNetCore.Authentication.JwtBearer;
++using Microsoft.IdentityModel.Tokens;
++using SmartSchool.Application.Common.Settings;
++
+ namespace SmartSchool.API.Extensions;
+ 
+ public static class AuthenticationExtensions
+ {
+-}
+\ No newline at end of file
++    /// <summary>
++    /// Nama policy untuk endpoint khusus wali murid (login lewat MOBILE).
++    /// </summary>
++    public const string GuardianPolicy = "GuardianOnly";
++
++    /// <summary>
++    /// Validasi token JWT hasil api/auth/login. Saat ini hanya endpoint yang
++    /// diberi [Authorize] (api/wali) yang memeriksa token; endpoint lain
++    /// tetap terbuka seperti sebelumnya.
++    /// </summary>
++    public static IServiceCollection AddJwtAuthentication(
++        this IServiceCollection services,
++        IConfiguration configuration)
++    {
++        var jwt = configuration
++            .GetSection(JwtSettings.SectionName)
++            .Get<JwtSettings>()
++            ?? throw new InvalidOperationException(
++                "Konfigurasi Jwt belum diisi.");
++
++        services
++            .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
++            .AddJwtBearer(options =>
++            {
++                options.TokenValidationParameters =
++                    new TokenValidationParameters
++                    {
++                        ValidateIssuer = true,
++                        ValidIssuer = jwt.Issuer,
++                        ValidateAudience = true,
++                        ValidAudience = jwt.Audience,
++                        ValidateIssuerSigningKey = true,
++                        IssuerSigningKey = new SymmetricSecurityKey(
++                            Encoding.UTF8.GetBytes(jwt.Key)),
++                        ValidateLifetime = true,
++                        ClockSkew = TimeSpan.FromMinutes(1)
++                    };
++            });
++
++        services.AddAuthorization(options =>
++        {
++            // Nama role di tabel roles dibandingkan tanpa peduli huruf besar/kecil,
++            // sama seperti AuthService.
++            options.AddPolicy(GuardianPolicy, policy =>
++                policy.RequireAuthenticatedUser()
++                    .RequireAssertion(ctx =>
++                        ctx.User.FindAll(ClaimTypes.Role).Any(c =>
++                            string.Equals(
++                                c.Value,
++                                "GUARDIAN",
++                                StringComparison.OrdinalIgnoreCase)) &&
++                        ctx.User.FindFirstValue("client_type") == "MOBILE"));
++        });
++
++        return services;
++    }
++}
+diff --git a/src/SmartSchool.Application/Features/Wali/Contracts/WaliContracts.cs b/src/SmartSchool.Application/Features/Wali/Contracts/WaliContracts.cs
+new file mode 100644
+index 0000000..a8f5ffb
+--- /dev/null
++++ b/src/SmartSchool.Application/Features/Wali/Contracts/WaliContracts.cs
+@@ -0,0 +1,144 @@
++namespace SmartSchool.Application.Features.Wali.Contracts;
++
++public class WaliChildDto
++{
++    public Guid Id { get; set; }
++
++    public string Name { get; set; } = string.Empty;
++
++    public string Nis { get; set; } = string.Empty;
++
++    public string ClassName { get; set; } = string.Empty;
++
++    public string? PhotoUrl { get; set; }
++}
++
++public class WaliActivityDto
++{
++    /// <summary>attendance | violation</summary>
++    public string Type { get; set; } = string.Empty;
++
++    public string Title { get; set; } = string.Empty;
++
++    public string Description { get; set; } = string.Empty;
++
++    /// <summary>Waktu kejadian (UTC).</summary>
++    public DateTime OccurredAt { get; set; }
++}
++
++public class WaliHomeResponse
++{
++    public string GuardianName { get; set; } = string.Empty;
++
++    /// <summary>Semua anak milik wali (untuk pemilih anak).</summary>
++    public List<WaliChildDto> Children { get; set; } = new();
++
++    public WaliChildDto Student { get; set; } = new();
++
++    public WaliAttendanceStatDto Attendance { get; set; } = new();
++
++    public WaliPointStatDto Points { get; set; } = new();
++
++    public WaliKaihStatDto Kaih { get; set; } = new();
++
++    public List<WaliActivityDto> Activities { get; set; } = new();
++}
++
++public class WaliAttendanceStatDto
++{
++    /// <summary>Hari hadir (Hadir + Terlambat) / hari efektif bulan ini, dalam persen.</summary>
++    public decimal Percentage { get; set; }
++
++    public int AttendedDays { get; set; }
++
++    public int EffectiveDays { get; set; }
++}
++
++public class WaliPointStatDto
++{
++    /// <summary>Total poin pelanggaran saat ini (makin tinggi makin buruk).</summary>
++    public int Current { get; set; }
++
++    public int WarningPoint { get; set; }
++
++    public int CoachingPoint { get; set; }
++
++    /// <summary>active | warning | coaching</summary>
++    public string StatusKey { get; set; } = string.Empty;
++
++    public string StatusLabel { get; set; } = string.Empty;
++}
++
++public class WaliKaihStatDto
++{
++    public int FilledDays { get; set; }
++
++    /// <summary>Jumlah hari berjalan pada bulan ini.</summary>
++    public int ElapsedDays { get; set; }
++}
++
++public class WaliAttendanceDayDto
++{
++    public DateOnly Date { get; set; }
++
++    /// <summary>1 Hadir, 2 Terlambat, 3 Sakit, 4 Izin, 5 Alpa</summary>
++    public int Status { get; set; }
++
++    public string StatusLabel { get; set; } = string.Empty;
++
++    /// <summary>Jam masuk (UTC); null bila tidak ada.</summary>
++    public DateTime? CheckInTime { get; set; }
++
++    public string? Notes { get; set; }
++}
++
++public class WaliAttendanceResponse
++{
++    public WaliChildDto Student { get; set; } = new();
++
++    public int Year { get; set; }
++
++    public int Month { get; set; }
++
++    public decimal Percentage { get; set; }
++
++    /// <summary>Hari efektif = tanggal yang punya data presensi pada bulan itu.</summary>
++    public int EffectiveDays { get; set; }
++
++    public int Present { get; set; }
++
++    public int Late { get; set; }
++
++    public int Sick { get; set; }
++
++    public int Permission { get; set; }
++
++    public int Absent { get; set; }
++
++    /// <summary>Terbaru lebih dulu.</summary>
++    public List<WaliAttendanceDayDto> Days { get; set; } = new();
++}
++
++public class WaliPointItemDto
++{
++    public Guid Id { get; set; }
++
++    public string Reason { get; set; } = string.Empty;
++
++    public string? Description { get; set; }
++
++    /// <summary>Positif = pelanggaran, negatif = koreksi.</summary>
++    public int Point { get; set; }
++
++    public DateTime PointDate { get; set; }
++}
++
++public class WaliPointsResponse
++{
++    public WaliChildDto Student { get; set; } = new();
++
++    public WaliPointStatDto Summary { get; set; } = new();
++
++    /// <summary>Terbaru lebih dulu (maksimal 50).</summary>
++    public List<WaliPointItemDto> Items { get; set; } = new();
++}
+diff --git a/src/SmartSchool.Application/Features/Wali/Interfaces/IWaliPortalService.cs b/src/SmartSchool.Application/Features/Wali/Interfaces/IWaliPortalService.cs
+new file mode 100644
+index 0000000..9fb7288
+--- /dev/null
++++ b/src/SmartSchool.Application/Features/Wali/Interfaces/IWaliPortalService.cs
+@@ -0,0 +1,21 @@
++using SmartSchool.Application.Features.Wali.Contracts;
++
++namespace SmartSchool.Application.Features.Wali.Interfaces;
++
++/// <summary>
++/// Data untuk aplikasi wali murid. Selalu dibatasi pada anak milik wali
++/// yang sedang login.
++/// </summary>
++public interface IWaliPortalService
++{
++    Task<List<WaliChildDto>> GetChildrenAsync();
++
++    Task<WaliHomeResponse> GetHomeAsync(Guid? studentId);
++
++    /// <param name="month">Format yyyy-MM; kosong = bulan berjalan.</param>
++    Task<WaliAttendanceResponse> GetAttendanceAsync(
++        Guid? studentId,
++        string? month);
++
++    Task<WaliPointsResponse> GetPointsAsync(Guid? studentId);
++}
+diff --git a/src/SmartSchool.Infrastructure/DependencyInjection/InfrastructureServiceCollection.cs b/src/SmartSchool.Infrastructure/DependencyInjection/InfrastructureServiceCollection.cs
+index 6939268..3e98ea9 100644
+--- a/src/SmartSchool.Infrastructure/DependencyInjection/InfrastructureServiceCollection.cs
++++ b/src/SmartSchool.Infrastructure/DependencyInjection/InfrastructureServiceCollection.cs
+@@ -38,6 +38,8 @@ using SmartSchool.Application.Features.Master.Guardians.Import.Interfaces;
+ using SmartSchool.Infrastructure.Services.Master.Guardians;
+ using SmartSchool.Application.Features.Master.Students.Import.Interfaces;
+ using SmartSchool.Infrastructure.Services.Master.Students;
++using SmartSchool.Application.Features.Wali.Interfaces;
++using SmartSchool.Infrastructure.Services.Wali;
+ 
+ using Microsoft.Extensions.Options;
+ 
+@@ -62,6 +64,7 @@ public static class InfrastructureServiceCollection
+         services.AddScoped<ICurrentUserService, CurrentUserService>();
+         services.AddSingleton<IDateTimeProvider, DateTimeProvider>();
+         services.AddScoped<IAuthService, AuthService>();
++        services.AddScoped<IWaliPortalService, WaliPortalService>();
+         services.AddScoped<IClassRoomService, ClassRoomService>();
+         services.AddScoped<IGuardianService, GuardianService>();
+         services.AddScoped<IStudentService, StudentService>();
+diff --git a/src/SmartSchool.Infrastructure/Services/Wali/WaliPortalService.cs b/src/SmartSchool.Infrastructure/Services/Wali/WaliPortalService.cs
+new file mode 100644
+index 0000000..e274543
+--- /dev/null
++++ b/src/SmartSchool.Infrastructure/Services/Wali/WaliPortalService.cs
+@@ -0,0 +1,417 @@
++using System.Globalization;
++using Microsoft.EntityFrameworkCore;
++using SmartSchool.Application.Common.Constants;
++using SmartSchool.Application.Common.Exceptions;
++using SmartSchool.Application.Common.Interfaces;
++using SmartSchool.Application.Features.Wali.Contracts;
++using SmartSchool.Application.Features.Wali.Interfaces;
++using SmartSchool.Domain.Entities;
++using SmartSchool.Domain.Enums;
++using SmartSchool.Infrastructure.Persistence.Context;
++
++namespace SmartSchool.Infrastructure.Services.Wali;
++
++public class WaliPortalService : IWaliPortalService
++{
++    private const int MaxPointItems = 50;
++
++    private readonly SmartSchoolDbContext _context;
++    private readonly ICurrentUserService _currentUser;
++    private readonly IDateTimeProvider _dateTimeProvider;
++
++    public WaliPortalService(
++        SmartSchoolDbContext context,
++        ICurrentUserService currentUser,
++        IDateTimeProvider dateTimeProvider)
++    {
++        _context = context;
++        _currentUser = currentUser;
++        _dateTimeProvider = dateTimeProvider;
++    }
++
++    // ===============================
++    // Public
++    // ===============================
++
++    public async Task<List<WaliChildDto>> GetChildrenAsync()
++    {
++        var guardian = await GetGuardianAsync();
++
++        return await LoadChildrenAsync(guardian.Id);
++    }
++
++    public async Task<WaliHomeResponse> GetHomeAsync(Guid? studentId)
++    {
++        var guardian = await GetGuardianAsync();
++        var children = await LoadChildrenAsync(guardian.Id);
++        var child = PickChild(children, studentId);
++
++        var today = DateOnly.FromDateTime(_dateTimeProvider.UtcNow);
++        var monthStart = new DateOnly(today.Year, today.Month, 1);
++
++        var attendance = await BuildMonthStatAsync(
++            child.Id, monthStart, today);
++
++        var points = await BuildPointStatAsync(child.Id);
++
++        var kaihFilled = await _context.KaihEntries
++            .CountAsync(x =>
++                !x.IsDeleted &&
++                x.StudentId == child.Id &&
++                x.EntryDate >= monthStart &&
++                x.EntryDate <= today);
++
++        return new WaliHomeResponse
++        {
++            GuardianName = guardian.FullName,
++            Children = children,
++            Student = child,
++            Attendance = new WaliAttendanceStatDto
++            {
++                Percentage = attendance.Percentage,
++                AttendedDays = attendance.Present + attendance.Late,
++                EffectiveDays = attendance.EffectiveDays
++            },
++            Points = points,
++            Kaih = new WaliKaihStatDto
++            {
++                FilledDays = kaihFilled,
++                ElapsedDays = today.Day
++            },
++            Activities = await GetActivitiesAsync(child.Id)
++        };
++    }
++
++    public async Task<WaliAttendanceResponse> GetAttendanceAsync(
++        Guid? studentId,
++        string? month)
++    {
++        var guardian = await GetGuardianAsync();
++        var children = await LoadChildrenAsync(guardian.Id);
++        var child = PickChild(children, studentId);
++
++        var today = DateOnly.FromDateTime(_dateTimeProvider.UtcNow);
++
++        var first = today;
++        if (!string.IsNullOrWhiteSpace(month))
++        {
++            if (!DateTime.TryParseExact(
++                    month,
++                    "yyyy-MM",
++                    CultureInfo.InvariantCulture,
++                    DateTimeStyles.None,
++                    out var parsed))
++            {
++                throw new BadRequestException(
++                    "Format bulan harus yyyy-MM.");
++            }
++
++            first = DateOnly.FromDateTime(parsed);
++        }
++
++        var monthStart = new DateOnly(first.Year, first.Month, 1);
++        var monthEnd = monthStart.AddMonths(1).AddDays(-1);
++
++        var stat = await BuildMonthStatAsync(
++            child.Id, monthStart, monthEnd);
++
++        var rows = await _context.Attendances
++            .AsNoTracking()
++            .Where(x =>
++                !x.IsDeleted &&
++                x.StudentId == child.Id &&
++                x.AttendanceDate >= monthStart &&
++                x.AttendanceDate <= monthEnd)
++            .OrderByDescending(x => x.AttendanceDate)
++            .Select(x => new
++            {
++                x.AttendanceDate,
++                x.Status,
++                x.CheckInTime,
++                x.Notes
++            })
++            .ToListAsync();
++
++        stat.Student = child;
++        stat.Year = monthStart.Year;
++        stat.Month = monthStart.Month;
++        stat.Days = rows
++            .Select(x => new WaliAttendanceDayDto
++            {
++                Date = x.AttendanceDate,
++                Status = (int)x.Status,
++                StatusLabel = StatusLabel(x.Status),
++                CheckInTime = x.CheckInTime,
++                Notes = x.Notes
++            })
++            .ToList();
++
++        return stat;
++    }
++
++    public async Task<WaliPointsResponse> GetPointsAsync(Guid? studentId)
++    {
++        var guardian = await GetGuardianAsync();
++        var children = await LoadChildrenAsync(guardian.Id);
++        var child = PickChild(children, studentId);
++
++        var items = await _context.AttendancePoints
++            .AsNoTracking()
++            .Where(x => !x.IsDeleted && x.StudentId == child.Id)
++            .OrderByDescending(x => x.PointDate)
++            .Take(MaxPointItems)
++            .Select(x => new WaliPointItemDto
++            {
++                Id = x.Id,
++                Reason = x.Reason,
++                Description = x.Description,
++                Point = x.Point,
++                PointDate = x.PointDate
++            })
++            .ToListAsync();
++
++        return new WaliPointsResponse
++        {
++            Student = child,
++            Summary = await BuildPointStatAsync(child.Id),
++            Items = items
++        };
++    }
++
++    // ===============================
++    // Helper
++    // ===============================
++
++    /// <summary>
++    /// Wali ditentukan dari akun yang login: username akun sama dengan
++    /// GuardianCode atau nomor HP wali (kode diprioritaskan).
++    /// </summary>
++    private async Task<Guardian> GetGuardianAsync()
++    {
++        var userId = _currentUser.UserId
++            ?? throw new UnauthorizedException("Sesi tidak valid.");
++
++        var username = await _context.Users
++            .AsNoTracking()
++            .Where(x => x.Id == userId && !x.IsDeleted && x.IsActive)
++            .Select(x => x.Username)
++            .FirstOrDefaultAsync()
++            ?? throw new UnauthorizedException("Sesi tidak valid.");
++
++        var guardian = await _context.Guardians
++            .AsNoTracking()
++            .Where(x =>
++                !x.IsDeleted &&
++                x.IsActive &&
++                (x.GuardianCode == username ||
++                 x.PhoneNumber == username))
++            .OrderBy(x => x.GuardianCode == username ? 0 : 1)
++            .FirstOrDefaultAsync();
++
++        return guardian
++            ?? throw new ForbiddenException(
++                "Akun ini belum terhubung ke data wali. " +
++                "Username harus sama dengan kode atau nomor HP wali.");
++    }
++
++    private async Task<List<WaliChildDto>> LoadChildrenAsync(
++        Guid guardianId)
++    {
++        return await _context.Students
++            .AsNoTracking()
++            .Where(x =>
++                !x.IsDeleted &&
++                x.GuardianId == guardianId &&
++                x.Status == StudentStatus.Active)
++            .OrderBy(x => x.FullName)
++            .Select(x => new WaliChildDto
++            {
++                Id = x.Id,
++                Name = x.FullName,
++                Nis = x.NIS,
++                ClassName = x.ClassRoom.Name,
++                PhotoUrl = x.PhotoUrl
++            })
++            .ToListAsync();
++    }
++
++    /// <summary>
++    /// studentId kosong = anak pertama; id milik wali lain = 404.
++    /// </summary>
++    private static WaliChildDto PickChild(
++        List<WaliChildDto> children,
++        Guid? studentId)
++    {
++        if (children.Count == 0)
++            throw new NotFoundException(
++                "Belum ada siswa aktif yang terhubung ke wali ini.");
++
++        if (studentId is null)
++            return children[0];
++
++        return children.FirstOrDefault(x => x.Id == studentId)
++            ?? throw new NotFoundException("Siswa tidak ditemukan.");
++    }
++
++    /// <summary>
++    /// Hari efektif = tanggal yang punya data presensi (semua siswa) pada
++    /// rentang itu, sama dengan monitoring di dashboard admin.
++    /// </summary>
++    private async Task<WaliAttendanceResponse> BuildMonthStatAsync(
++        Guid studentId,
++        DateOnly from,
++        DateOnly to)
++    {
++        var effectiveDays = await _context.Attendances
++            .Where(x =>
++                !x.IsDeleted &&
++                x.AttendanceDate >= from &&
++                x.AttendanceDate <= to)
++            .Select(x => x.AttendanceDate)
++            .Distinct()
++            .CountAsync();
++
++        var counts = await _context.Attendances
++            .Where(x =>
++                !x.IsDeleted &&
++                x.StudentId == studentId &&
++                x.AttendanceDate >= from &&
++                x.AttendanceDate <= to)
++            .GroupBy(x => x.Status)
++            .Select(g => new { Status = g.Key, Total = g.Count() })
++            .ToDictionaryAsync(x => x.Status, x => x.Total);
++
++        var present = counts.GetValueOrDefault(AttendanceStatus.Present);
++        var late = counts.GetValueOrDefault(AttendanceStatus.Late);
++
++        return new WaliAttendanceResponse
++        {
++            EffectiveDays = effectiveDays,
++            Present = present,
++            Late = late,
++            Sick = counts.GetValueOrDefault(AttendanceStatus.Sick),
++            Permission = counts.GetValueOrDefault(AttendanceStatus.Permission),
++            Absent = counts.GetValueOrDefault(AttendanceStatus.Absent),
++            Percentage = effectiveDays == 0
++                ? 0
++                : Math.Round(
++                    (decimal)(present + late) / effectiveDays * 100, 1)
++        };
++    }
++
++    private async Task<WaliPointStatDto> BuildPointStatAsync(
++        Guid studentId)
++    {
++        var total = await _context.AttendancePoints
++            .Where(x => !x.IsDeleted && x.StudentId == studentId)
++            .SumAsync(x => (int?)x.Point) ?? 0;
++
++        var threshold = await _context.MonitoringSettings
++            .AsNoTracking()
++            .Where(x => !x.IsDeleted)
++            .Select(x => new { x.WarningPoint, x.CoachingPoint })
++            .FirstOrDefaultAsync();
++
++        var warning = threshold?.WarningPoint
++            ?? StudentMonitoringConstant.WarningPoint;
++        var coaching = threshold?.CoachingPoint
++            ?? StudentMonitoringConstant.CoachingPoint;
++
++        var current = Math.Max(0, total);
++        var (key, label) = StudentMonitoringHelper.GetStatus(
++            current, warning, coaching);
++
++        return new WaliPointStatDto
++        {
++            Current = current,
++            WarningPoint = warning,
++            CoachingPoint = coaching,
++            StatusKey = key,
++            StatusLabel = label
++        };
++    }
++
++    /// <summary>
++    /// Gabungan presensi dan pelanggaran terbaru (maks. 5).
++    /// </summary>
++    private async Task<List<WaliActivityDto>> GetActivitiesAsync(
++        Guid studentId)
++    {
++        var attendances = await _context.Attendances
++            .AsNoTracking()
++            .Where(x => !x.IsDeleted && x.StudentId == studentId)
++            .OrderByDescending(x => x.AttendanceDate)
++            .Take(5)
++            .Select(x => new
++            {
++                x.AttendanceDate,
++                x.CheckInTime,
++                x.Status
++            })
++            .ToListAsync();
++
++        var violations = await _context.AttendancePoints
++            .AsNoTracking()
++            .Where(x =>
++                !x.IsDeleted &&
++                x.StudentId == studentId &&
++                x.Point > 0)
++            .OrderByDescending(x => x.PointDate)
++            .Take(5)
++            .Select(x => new { x.Reason, x.Point, x.PointDate })
++            .ToListAsync();
++
++        var items = new List<WaliActivityDto>();
++
++        foreach (var a in attendances)
++        {
++            items.Add(new WaliActivityDto
++            {
++                Type = "attendance",
++                Title = AttendanceTitle(a.Status),
++                Description =
++                    $"Presensi tercatat dengan status {StatusLabel(a.Status)}.",
++                OccurredAt = a.CheckInTime
++                    ?? a.AttendanceDate.ToDateTime(
++                        TimeOnly.MinValue,
++                        DateTimeKind.Utc)
++            });
++        }
++
++        foreach (var v in violations)
++        {
++            items.Add(new WaliActivityDto
++            {
++                Type = "violation",
++                Title = "Pencatatan Poin Pelanggaran",
++                Description = $"{v.Reason} sebanyak {v.Point} poin pelanggaran.",
++                OccurredAt = v.PointDate
++            });
++        }
++
++        return items
++            .OrderByDescending(x => x.OccurredAt)
++            .Take(5)
++            .ToList();
++    }
++
++    private static string StatusLabel(AttendanceStatus status) => status switch
++    {
++        AttendanceStatus.Present => "Hadir",
++        AttendanceStatus.Late => "Terlambat",
++        AttendanceStatus.Sick => "Sakit",
++        AttendanceStatus.Permission => "Izin",
++        AttendanceStatus.Absent => "Alpa",
++        _ => status.ToString()
++    };
++
++    private static string AttendanceTitle(AttendanceStatus status) => status switch
++    {
++        AttendanceStatus.Present => "Kehadiran Tercatat",
++        AttendanceStatus.Late => "Terlambat Masuk",
++        AttendanceStatus.Sick => "Sakit Tercatat",
++        AttendanceStatus.Permission => "Izin Tercatat",
++        AttendanceStatus.Absent => "Tidak Hadir",
++        _ => "Presensi Tercatat"
++    };
++}
+-- 
+2.43.0
+

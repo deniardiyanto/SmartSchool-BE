@@ -38,6 +38,8 @@ using SmartSchool.Application.Features.Master.Guardians.Import.Interfaces;
 using SmartSchool.Infrastructure.Services.Master.Guardians;
 using SmartSchool.Application.Features.Master.Students.Import.Interfaces;
 using SmartSchool.Infrastructure.Services.Master.Students;
+using SmartSchool.Application.Features.Wali.Interfaces;
+using SmartSchool.Infrastructure.Services.Wali;
 
 using Microsoft.Extensions.Options;
 
@@ -62,6 +64,7 @@ public static class InfrastructureServiceCollection
         services.AddScoped<ICurrentUserService, CurrentUserService>();
         services.AddSingleton<IDateTimeProvider, DateTimeProvider>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IWaliPortalService, WaliPortalService>();
         services.AddScoped<IClassRoomService, ClassRoomService>();
         services.AddScoped<IGuardianService, GuardianService>();
         services.AddScoped<IStudentService, StudentService>();

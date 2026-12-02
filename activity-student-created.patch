@@ -1,0 +1,22 @@
+diff --git a/src/SmartSchool.Infrastructure/Services/Master/StudentService.cs b/src/SmartSchool.Infrastructure/Services/Master/StudentService.cs
+--- a/src/SmartSchool.Infrastructure/Services/Master/StudentService.cs
++++ b/src/SmartSchool.Infrastructure/Services/Master/StudentService.cs
+@@ -21,6 +21,18 @@
+     }
+ 
+     //---------------------------------------------------------
++    // Catat Aktivitas Terbaru (disimpan bersama siswa pada SaveChanges)
++    //---------------------------------------------------------
++
++    _context.ActivityLogs.Add(new SmartSchool.Domain.Entities.ActivityLog
++    {
++        Type = SmartSchool.Application.Features.ActivityLogs.ActivityLogTypes.StudentCreated,
++        Title = "Data siswa baru ditambahkan",
++        Description = request.FullName + " (" + classroom.Name + ")",
++        OccurredAt = DateTime.UtcNow
++    });
++
++    //---------------------------------------------------------
+     // Create Student
+     //---------------------------------------------------------
+ 
