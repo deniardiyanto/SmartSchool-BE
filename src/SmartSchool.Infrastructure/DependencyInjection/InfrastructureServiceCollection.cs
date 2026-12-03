@@ -38,6 +38,8 @@ using SmartSchool.Application.Features.Master.Guardians.Import.Interfaces;
 using SmartSchool.Infrastructure.Services.Master.Guardians;
 using SmartSchool.Application.Features.Master.Students.Import.Interfaces;
 using SmartSchool.Infrastructure.Services.Master.Students;
+using SmartSchool.Application.Features.Master.Import.Interfaces;
+using SmartSchool.Infrastructure.Services.Master.Import;
 using SmartSchool.Application.Features.Wali.Interfaces;
 using SmartSchool.Infrastructure.Services.Wali;
 
@@ -98,6 +100,7 @@ public static class InfrastructureServiceCollection
         services.AddScoped<IClassRoomImportService, ClassRoomImportService>();
         services.AddScoped<IGuardianImportService, GuardianImportService>();
         services.AddScoped<IStudentImportService, StudentImportService>();
+        services.AddScoped<IMasterImportService, MasterImportService>();
         services.AddHttpClient<IWhatsAppService, WablasWhatsAppService>(
     (provider, client) =>
     {
